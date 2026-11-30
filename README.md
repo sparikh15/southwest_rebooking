@@ -157,3 +157,57 @@ Manual notes	About 1.80 min average; typed by hand with no template (INT-ROSALIN
 [ ] A split is only booked after the customer agrees and the agent confirms.
 [ ] STORM WAIVER DEN NOV26 <original confirmation number> is recorded on every rebooked flight of an eligible booking, split or not.
 [ ] Every booking in every path requires an explicit agent confirmation.
+
+## Supabase and OpenRouter integration
+
+### Environment variables
+
+Configure the service through environment variables (or a local `.env` file):
+
+- `SUPABASE_URL`
+- `SUPABASE_KEY` or `SUPABASE_ANON_KEY`
+- `CANCELLED_BOOKINGS_TABLE` (default `cancelled_booking`)
+- `OPEN_SEATS_TABLE` (default `open_booking`)
+- `OPENROUTER_API_KEY`
+- `OPENROUTER_MODEL` (no built-in fallback model is assumed)
+- `OPENROUTER_TIMEOUT` (optional, default 15 seconds)
+
+Copy `.env.example` to `.env`. Never commit `.env` or service keys. The local `.env` file is ignored by Git.
+
+The configured tables are:
+
+- `cancelled_booking`: `booking_id`, `party_size`, `origin_airport`, `destination_airport`, `earliest_acceptable_departure`, and the additional booking fields described by the table schema.
+- `open_booking`: `flight_no`, `origin_airport`, `destination_airport`, `departure_datetime`, `open_seats_total`, `open_seats_adjacent_max`, `flight_status`, `weather_risk_flag`, and the additional flight fields described by the table schema.
+
+Supabase rows are paged in groups of 1000. Real boolean, integer, and timezone-aware timestamp values are normalized to the existing parsers' conventions. Any row with a null required field is skipped.
+
+### Model-picks-rules-validate flow
+
+For a booking, the deterministic `suggest()` result is always calculated first and is the oracle. If it returns `NO SUGGESTION`, OpenRouter is not called.
+
+Otherwise, OpenRouter receives only booking ID, party size, route, earliest acceptable departure, and the valid candidate-flight fields needed for the choice. Passenger names and other PII are not sent.
+
+The model's JSON response is parsed defensively and retried once if JSON parsing fails. It is never authoritative: the flight numbers, outcome type, party split, seat counts, route, status, departure window, and earliest-time requirements are validated locally against the rules engine.
+
+A validated model result includes `source: "model"` and the model reason. Any timeout, HTTP error, malformed/non-JSON reply, invented flight, or failed validation produces the deterministic result with `source: "rules_fallback"`, a short fallback note, and `agent_confirmation_required: true`. The service never books or holds seats.
+
+### CLI
+
+Run with Supabase:
+
+```sh
+python -m suggest_rebooking --booking-id BKG-10023 --json
+```
+
+Keep `--booking-id` and `--json`. All booking and flight data is loaded only from the configured Supabase tables; there is no CSV fallback or local data source.
+
+### BKG-10023 example
+
+The deterministic BKG-10023 example (A. Nkemelu, party of 4, DEN to HOU) remains a rules-engine result. The model may select any valid 3 + 1 pair accepted by the rules; for example, `WN1046 (3) + WN1020 (1)` or `WN1140 (3) + WN1020 (1)` is valid. The model never changes or overrides the deterministic outcome.
+
+### Testing status
+
+The normal unittest suite runs fully offline with mocked Supabase and OpenRouter HTTP clients. Live service tests are opt-in only and should require an environment flag; they are never run by default.
+
+Verified locally: offline unit tests, Supabase-type parsing, pagination behavior in mocked HTTP tests, model fallback behavior, and rules validation.
+Not verified live: actual Supabase credentials/data, actual OpenRouter connectivity, and the selected model's live response format.
