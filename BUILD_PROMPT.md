@@ -52,7 +52,7 @@ fallback paths, Supabase pagination, timestamptz rows and failed queries.
 README (required)
 Include this prompt, the rules, config, how the model pick is validated, and
 the worked example:
-A. Nkemelu, BKG-10023, party of 4, DEN to HOU, earliest 2026-11-18 10:30.
+BKG-10023, party of 4, DEN to HOU, earliest 2026-11-18 10:30.
 - "All 4 together on WN1020"? No: open seats total (6) is not seats
   together (2).
 - Correct: 3 together on WN1046 and 1 on WN1020. Three stay together, the

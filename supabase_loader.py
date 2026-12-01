@@ -49,7 +49,7 @@ class SupabaseClient:
 
 
 def create_supabase_client(file_values: Optional[Mapping[str, str]] = None) -> SupabaseClient:
-    values = file_values
+    values = file_values if file_values is not None else load_env_file()
     url = env_value("SUPABASE_URL", values)
     key = env_value("SUPABASE_KEY", values) or env_value("SUPABASE_ANON_KEY", values)
     if not url or not key:
@@ -72,7 +72,26 @@ def load_supabase(client: SupabaseClient, booking_table: str, flight_table: str)
 
 
 def get_table_names(file_values: Optional[Mapping[str, str]] = None) -> tuple[str, str]:
-    values = file_values
+    values = file_values if file_values is not None else load_env_file()
     bookings = env_value("CANCELLED_BOOKINGS_TABLE", values) or env_value("SUPABASE_BOOKINGS_TABLE", values) or "cancelled_booking"
     flights = env_value("OPEN_SEATS_TABLE", values) or env_value("SUPABASE_FLIGHTS_TABLE", values) or "open_booking"
     return bookings, flights
+
+
+def load_env_file(path: str = ".env") -> dict[str, str]:
+    values: dict[str, str] = {}
+    candidate = Path(path)
+    if not candidate.exists():
+        return values
+    for raw in candidate.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" in line:
+            key, value = line.split("=", 1)
+        elif ":" in line:
+            key, value = line.split(":", 1)
+        else:
+            continue
+        values[key.strip()] = value.strip().strip('"').strip("'")
+    return values

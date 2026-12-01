@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -10,6 +11,7 @@ from suggest_rebooking import (
     suggest_with_model, flight_is_valid,
 )
 from supabase_loader import SupabaseClient, load_supabase
+from openrouter_client import OpenRouterClient
 
 UTC = timezone.utc
 
@@ -105,6 +107,38 @@ class RulesTests(unittest.TestCase):
         result = suggest_with_model(booking(), no_flight, model)
         self.assertEqual(result["result"], "NO SUGGESTION")
         self.assertEqual(model.calls, 0)
+
+    def test_openrouter_request_uses_build_prompt_without_pii(self):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as prompt:
+            prompt.write("FULL BUILD CONTEXT\nDo not invent flights.")
+            prompt_path = prompt.name
+
+        captured = {}
+
+        def fake_urlopen(request, timeout):
+            captured["payload"] = json.loads(request.data.decode("utf-8"))
+
+            class Response:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self):
+                    return json.dumps({
+                        "choices": [{"message": {"content": '{"result":"SPLIT PARTY","legs":[],"reason":"test"}'}}]
+                    }).encode("utf-8")
+
+            return Response()
+
+        client = OpenRouterClient("test-key", "test-model", prompt_path=prompt_path)
+        with patch("openrouter_client.urlopen", side_effect=fake_urlopen):
+            client.pick(booking(), [flight("WN1046", total=3, adjacent=3)], "SPLIT PARTY")
+
+        payload_text = json.dumps(captured["payload"])
+        self.assertIn("FULL BUILD CONTEXT", payload_text)
+        self.assertNotIn("A. Nkemelu", payload_text)
 
 
 class ParserAndSupabaseTests(unittest.TestCase):

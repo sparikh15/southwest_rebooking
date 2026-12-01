@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -35,7 +36,7 @@ def parse_model_json(text: str) -> dict[str, Any]:
 
 
 class OpenRouterClient:
-    def __init__(self, api_key: str, model: str, timeout: float = 15.0, base_url: str = OPENROUTER_URL):
+    def __init__(self, api_key: str, model: str, timeout: float = 15.0, base_url: str = OPENROUTER_URL, prompt_path: Optional[Path | str] = None):
         if not api_key:
             raise OpenRouterError("OPENROUTER_API_KEY is required")
         if not model:
@@ -44,6 +45,7 @@ class OpenRouterClient:
         self.model = model
         self.timeout = timeout
         self.base_url = base_url
+        self.prompt_path = Path(prompt_path) if prompt_path else Path(__file__).with_name("BUILD_PROMPT.md")
 
     def pick(self, booking: Booking, candidates: Iterable[Flight], oracle_type: str) -> dict[str, Any]:
         candidate_rows = []
@@ -56,7 +58,12 @@ class OpenRouterClient:
                 "status": flight.flight_status,
                 "weather_flag": flight.weather_risk_flag,
             })
-        prompt = {
+        try:
+            system_context = self.prompt_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise OpenRouterError(f"Unable to read prompt file: {type(exc).__name__}") from exc
+
+        runtime_context = {
             "booking": {
                 "booking_id": booking.booking_id,
                 "party_size": booking.party_size,
@@ -71,8 +78,8 @@ class OpenRouterClient:
         payload = {
             "model": self.model,
             "messages": [
-                {"role": "system", "content": "Choose only from the supplied candidate flights. Return JSON only matching the required shape. Never invent passengers or flights."},
-                {"role": "user", "content": json.dumps(prompt, separators=(",", ":"))},
+                {"role": "system", "content": system_context + "\n\nDo not include passenger names or other PII. Return JSON only."},
+                {"role": "user", "content": json.dumps(runtime_context, separators=(",", ":"))},
             ],
             "temperature": 0,
             "response_format": {"type": "json_object"},
