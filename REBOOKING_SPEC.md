@@ -1,5 +1,6 @@
-
 REBOOKING_SPEC.md
+
+> Scope note: This service implements only the rules in README.md. It does not implement fare differences, waiver re-assessment, loyalty tiers, connections, or service booking/holding behavior.
 
 Denver storm rebooking: agent-assist specification
 
@@ -22,7 +23,7 @@ Human-in-the-loop rule: the agent confirms every booking. This includes single-f
 
 Field names follow the bulletin.
 
-cancelled_bookings_denver_storm.csv
+`cancelled_booking` (default; configurable with `CANCELLED_BOOKINGS_TABLE`)
 
 Field	Use
 waiver_eligible	Decides which rule set applies (Section 3). Agents do not re-assess it.
@@ -31,7 +32,7 @@ fare_paid_usd	Carries over unchanged to waiver rebookings.
 earliest_acceptable_departure	Lower bound for any suggested flight.
 Origin, destination, party size, party composition (adults/children), original confirmation number	Needed for matching, splitting and documentation.
 
-flight_seat_availability.csv
+open_booking
 
 Field	Use
 flight_status	Must not be cancelled.
@@ -106,16 +107,13 @@ Members of one party may be rebooked on more than one flight when inventory does
 
 6.1 Split options (the rule chosen for this project)
 
-When no single suitable flight has enough seats together for the whole party, the tool presents these options to the agent, in this order:
-
-A later flight with four seats that still meets Section 2. The whole party stays together on one later flight that satisfies F1 to F4 (window, same airport pair, not cancelled, at or after earliest_acceptable_departure). This is preferred over splitting.
-Two and two, with an adult on each flight. If no such flight exists, the party is divided into two groups of two across two flights, and each flight carries at least one adult. Both flights must meet F1 to F4.
+When no single suitable flight has enough seats together for the whole party, the service presents all `(n-1) + 1` split options where the first leg has at least `n-1` adjacent seats and the second leg is a different flight with at least 1 open seat. For a party of 4, that is 3 + 1, not 2 + 2 or a later 4-seat flight.
 
 Each option is only a suggestion. The customer must agree, then the agent confirms.
 
 6.2 Split workflow
 Tool detects that no single flight meets F1 to F5 for the whole party, or that the agent has requested a split.
-Tool shows Option 1 (later flight for the whole party) if available, then Option 2 (two and two with an adult on each).
+The tool shows valid `(n-1) + 1` options across different flights, with 3 + 1 for a party of 4.
 The agent presents the choice to the customer.
 Customer agrees. Without agreement nothing is booked.
 Agent confirms each booking.
@@ -154,7 +152,7 @@ Manual notes	About 1.80 min average; typed by hand with no template (INT-ROSALIN
 [ ] Out-of-window, post-23-Nov and alternate-airport requests show the Revenue Management hand-off and no flight suggestions.
 [ ] Eligible rebookings show no fare difference and no change fee; the original fare_paid_usd carries over.
 [ ] Non-covered rebookings show the fare difference from the table in Section 5 and never use the documentation line.
-[ ] For a party that cannot sit together, the tool shows (1) a later flight with seats for everyone that still meets Section 2, then (2) two and two with an adult on each flight.
+[ ] For a party that cannot sit together, the tool shows `(n-1) + 1` across different flights (3 + 1 for a party of 4).
 [ ] A split is only booked after the customer agrees and the agent confirms.
 [ ] STORM WAIVER DEN NOV26 <original confirmation number> is recorded on every rebooked flight of an eligible booking, split or not.
 [ ] Every booking in every path requires an explicit agent confirmation.

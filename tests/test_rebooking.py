@@ -1,33 +1,36 @@
-import io
 import json
-import sys
-import tempfile
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from suggest_rebooking import (
-    Booking, Flight, parse_booking, parse_flight, suggest,
-    suggest_with_model, flight_is_valid,
-)
-from supabase_loader import SupabaseClient, load_supabase
-from openrouter_client import OpenRouterClient
+from suggest_rebooking import Booking, Flight, suggest, suggest_with_model, valid_options
+from supabase_loader import fetch_table, parse_booking, parse_flight
+from openrouter_client import pick_with_openrouter
 
 UTC = timezone.utc
 
 
 def booking(party_size=4):
     return Booking(
-        booking_id="BKG-10023", party_size=party_size,
-        origin_airport="DEN", destination_airport="HOU",
-        earliest_acceptable_departure=datetime(2026, 11, 18, 12, 0, tzinfo=UTC),
-        lead_passenger_name="A. Nkemelu",
+        booking_id="BKG-10023",
+        party_size=party_size,
+        origin_airport="DEN",
+        destination_airport="HOU",
+        earliest_acceptable_departure=datetime(2026, 11, 18, 10, 30, tzinfo=UTC),
     )
 
 
-def flight(no, departure="2026-11-18T15:00:00Z", total=4, adjacent=4, status="scheduled"):
-    return Flight(no, "DEN", "HOU", datetime.fromisoformat(departure.replace("Z", "+00:00")),
-                  total, adjacent, status)
+def flight(no, departure="2026-11-18T15:00:00Z", total=4, adjacent=4, status="scheduled", weather=False):
+    return Flight(
+        flight_no=no,
+        origin_airport="DEN",
+        destination_airport="HOU",
+        departure_datetime=datetime.fromisoformat(departure.replace("Z", "+00:00")).astimezone(UTC),
+        open_seats_total=total,
+        open_seats_adjacent_max=adjacent,
+        flight_status=status,
+        weather_risk_flag=weather,
+    )
 
 
 class FakeModel:
@@ -35,7 +38,7 @@ class FakeModel:
         self.result = result
         self.calls = 0
 
-    def pick(self, booking, candidates, oracle_type):
+    def __call__(self, model_booking, options):
         self.calls += 1
         if isinstance(self.result, Exception):
             raise self.result
@@ -45,74 +48,66 @@ class FakeModel:
 class RulesTests(unittest.TestCase):
     def setUp(self):
         self.flights = [
-            flight("WN1046", total=3, adjacent=3),
-            flight("WN1020", total=4, adjacent=1),
-            flight("WN1140", "2026-11-19T15:00:00Z", total=3, adjacent=3),
+            flight("WN1020", "2026-11-18T14:50:00Z", total=6, adjacent=2),
+            flight("WN1046", "2026-11-19T07:20:00Z", total=3, adjacent=3),
+            flight("WN1060", "2026-11-19T14:50:00Z", total=0, adjacent=0),
+            flight("WN1140", "2026-11-21T14:50:00Z", total=13, adjacent=3),
         ]
 
-    def test_bkg_split_model_accepted(self):
-        model = FakeModel({"result": "SPLIT PARTY", "legs": [
-            {"flight_no": "WN1046", "passengers": 3},
-            {"flight_no": "WN1020", "passengers": 1}], "reason": "Valid split"})
-        result = suggest_with_model(booking(), self.flights, model)
-        self.assertEqual(result["source"], "model")
+    def test_bkg_rules_return_expected_split(self):
+        result = suggest(booking(), self.flights)
+        self.assertEqual(result["result"], "SPLIT PARTY")
         self.assertEqual(result["legs"][0]["flight_no"], "WN1046")
+        self.assertEqual(result["legs"][0]["passengers"], 3)
+        self.assertEqual(result["legs"][1]["flight_no"], "WN1020")
+        self.assertEqual(result["legs"][1]["passengers"], 1)
 
-    def test_later_valid_split_accepted(self):
-        model = FakeModel({"result": "SPLIT PARTY", "legs": [
-            {"flight_no": "WN1140", "passengers": 3},
-            {"flight_no": "WN1020", "passengers": 1}], "reason": "Valid later split"})
-        result = suggest_with_model(booking(), self.flights, model)
-        self.assertEqual(result["source"], "model")
+    def test_valid_options_stops_at_singles(self):
+        flights = [flight("WN1046", total=3, adjacent=3), flight("FOUR", total=4, adjacent=4)]
+        options = valid_options(booking(), flights)
+        self.assertTrue(all(option["type"] == "SINGLE FLIGHT" for option in options))
+        self.assertEqual([option["legs"][0]["flight_no"] for option in options], ["FOUR"])
 
-    def test_hallucinated_flight_fallback(self):
-        model = FakeModel({"result": "SPLIT PARTY", "legs": [
-            {"flight_no": "FAKE", "passengers": 3},
-            {"flight_no": "WN1020", "passengers": 1}], "reason": "bad"})
-        self.assertEqual(suggest_with_model(booking(), self.flights, model)["source"], "rules_fallback")
-
-    def test_cancelled_earliest_and_same_flight_rejected(self):
+    def test_valid_options_rejects_cancelled_early_wrong_route_and_incomplete(self):
         cancelled = flight("CXL", status="cancelled")
         early = flight("EARLY", "2026-11-18T10:00:00Z", 4, 4)
-        model = FakeModel({"result": "SPLIT PARTY", "legs": [
-            {"flight_no": "CXL", "passengers": 3}, {"flight_no": "WN1020", "passengers": 1}], "reason": "bad"})
-        result = suggest_with_model(booking(), [cancelled, early] + self.flights, model)
-        self.assertEqual(result["source"], "rules_fallback")
-        model.result = {"result": "SPLIT PARTY", "legs": [
-            {"flight_no": "WN1046", "passengers": 3}, {"flight_no": "WN1046", "passengers": 1}], "reason": "bad"}
-        self.assertEqual(suggest_with_model(booking(), self.flights, model)["source"], "rules_fallback")
+        wrong_route = Flight("WRONG", "ATL", "HOU", datetime(2026, 11, 20, tzinfo=UTC), 4, 4, "scheduled", False)
+        incomplete = Flight("INCOMPLETE", "DEN", "HOU", datetime(2026, 11, 20, tzinfo=UTC), 0, 0, "scheduled", False)
+        options = valid_options(booking(), [cancelled, early, wrong_route, incomplete])
+        self.assertEqual(options, [])
 
-    def test_overfilled_wrong_total_and_split_when_single_fits(self):
-        four_together = flight("FOUR", total=4, adjacent=4)
-        bads = [
-            {"result": "SINGLE FLIGHT", "legs": [{"flight_no": "WN1020", "passengers": 4}], "reason": "bad"},
-            {"result": "SPLIT PARTY", "legs": [{"flight_no": "WN1046", "passengers": 2}, {"flight_no": "WN1020", "passengers": 2}], "reason": "bad"},
-        ]
-        for pick in bads:
-            result = suggest_with_model(booking(), self.flights, FakeModel(pick))
+    def test_split_legs_are_different_flights(self):
+        options = valid_options(booking(), self.flights)
+        for option in options:
+            if option["type"] == "SPLIT PARTY":
+                self.assertEqual(len(option["legs"]), 2)
+                self.assertNotEqual(option["legs"][0]["flight_no"], option["legs"][1]["flight_no"])
+
+    def test_valid_option_id_is_accepted_as_model(self):
+        options = valid_options(booking(), self.flights)
+        model = FakeModel({"option_id": options[0]["id"], "reason": "Selected valid option"})
+        result = suggest_with_model(booking(), self.flights, model)
+        self.assertEqual(result["source"], "model")
+
+    def test_unknown_option_bad_json_timeout_http_fallback(self):
+        options = valid_options(booking(), self.flights)
+        unknown_id = options[-1]["id"] + 100
+        for model in (
+            FakeModel({"option_id": unknown_id, "reason": "bad"}),
+            FakeModel(ValueError("bad JSON")),
+            FakeModel(TimeoutError("timeout")),
+            FakeModel(RuntimeError("HTTP error")),
+        ):
+            result = suggest_with_model(booking(), self.flights, model)
             self.assertEqual(result["source"], "rules_fallback")
-        oracle = suggest(booking(3), [four_together])
-        self.assertEqual(oracle["result"], "SINGLE FLIGHT")
-        split = {"result": "SPLIT PARTY", "legs": [{"flight_no": "FOUR", "passengers": 2}, {"flight_no": "FOUR", "passengers": 1}], "reason": "bad"}
-        self.assertEqual(suggest_with_model(booking(3), [four_together], FakeModel(split))["source"], "rules_fallback")
 
-    def test_timeout_http_error_and_non_json_are_fallback(self):
-        for error in (TimeoutError("timeout"), RuntimeError("HTTP 500"), ValueError("non JSON")):
-            result = suggest_with_model(booking(), self.flights, FakeModel(error))
-            self.assertEqual(result["source"], "rules_fallback")
-
-    def test_no_suggestion_never_calls_model(self):
-        no_flight = [flight("CANCEL", status="cancelled")]
-        model = FakeModel({"result": "SINGLE FLIGHT", "legs": [], "reason": "bad"})
-        result = suggest_with_model(booking(), no_flight, model)
+    def test_no_options_model_is_not_called(self):
+        model = FakeModel({"option_id": 1, "reason": "bad"})
+        result = suggest_with_model(booking(), [flight("CXL", status="cancelled")], model)
         self.assertEqual(result["result"], "NO SUGGESTION")
         self.assertEqual(model.calls, 0)
 
-    def test_openrouter_request_uses_build_prompt_without_pii(self):
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as prompt:
-            prompt.write("FULL BUILD CONTEXT\nDo not invent flights.")
-            prompt_path = prompt.name
-
+    def test_model_request_contains_no_passenger_name(self):
         captured = {}
 
         def fake_urlopen(request, timeout):
@@ -126,30 +121,27 @@ class RulesTests(unittest.TestCase):
                     return False
 
                 def read(self):
-                    return json.dumps({
-                        "choices": [{"message": {"content": '{"result":"SPLIT PARTY","legs":[],"reason":"test"}'}}]
-                    }).encode("utf-8")
+                    return json.dumps({"choices": [{"message": {"content": '{"option_id":1,"reason":"test"}'}}]}).encode("utf-8")
 
             return Response()
 
-        client = OpenRouterClient("test-key", "test-model", prompt_path=prompt_path)
+        options = valid_options(booking(), self.flights)
         with patch("openrouter_client.urlopen", side_effect=fake_urlopen):
-            client.pick(booking(), [flight("WN1046", total=3, adjacent=3)], "SPLIT PARTY")
-
+            pick_with_openrouter(booking(), options, "test-key", "test-model")
         payload_text = json.dumps(captured["payload"])
-        self.assertIn("FULL BUILD CONTEXT", payload_text)
         self.assertNotIn("A. Nkemelu", payload_text)
+        self.assertNotIn("lead_passenger_name", payload_text)
 
 
-class ParserAndSupabaseTests(unittest.TestCase):
+class LoaderTests(unittest.TestCase):
     def test_timestamptz_and_real_types(self):
-        parsed = parse_booking({
+        parsed_booking = parse_booking({
             "booking_id": "BKG-1", "party_size": 4, "origin_airport": "DEN",
             "destination_airport": "HOU", "earliest_acceptable_departure": "2026-11-18T12:00:00+00:00",
-            "waiver_eligible": True,
         })
-        self.assertIsNotNone(parsed)
-        self.assertEqual(parsed.earliest_acceptable_departure.tzinfo, timezone.utc)
+        self.assertIsNotNone(parsed_booking)
+        self.assertEqual(parsed_booking.earliest_acceptable_departure.tzinfo, UTC)
+
         parsed_flight = parse_flight({
             "flight_no": "WN1", "origin_airport": "DEN", "destination_airport": "HOU",
             "departure_datetime": "2026-11-19T01:30:00+00:00", "open_seats_total": "4",
@@ -159,23 +151,38 @@ class ParserAndSupabaseTests(unittest.TestCase):
         self.assertEqual(parsed_flight.open_seats_total, 4)
 
     def test_supabase_pagination(self):
-        client = SupabaseClient("https://example.supabase.co", "key")
         pages = [[{"flight_no": f"WN{i}"} for i in range(1000)], [{"flight_no": "WN1000"}]]
-        calls = []
-        def fetch_page(request, timeout):
+
+        def fake_urlopen(request, timeout):
             page = pages.pop(0)
+
             class Response:
-                def __enter__(self): return self
-                def __exit__(self, *args): return False
-                def read(self): return json.dumps(page).encode()
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self):
+                    return json.dumps(page).encode("utf-8")
+
             return Response()
-        with patch("supabase_loader.urlopen", side_effect=fetch_page):
-            rows = client.fetch_table("open_booking")
+
+        with patch("supabase_loader.urlopen", side_effect=fake_urlopen):
+            rows = fetch_table("https://example.supabase.co", "key", "open_booking")
         self.assertEqual(len(rows), 1001)
 
-    def test_incomplete_row_skipped(self):
+    def test_null_required_rows_are_skipped(self):
         self.assertIsNone(parse_booking({"booking_id": "X", "party_size": None}))
         self.assertIsNone(parse_flight({"flight_no": "WN1", "open_seats_total": None}))
+
+    def test_failed_query_raises_clear_error(self):
+        def fake_urlopen(request, timeout):
+            raise TimeoutError("timed out")
+
+        with patch("supabase_loader.urlopen", side_effect=fake_urlopen):
+            with self.assertRaisesRegex(RuntimeError, "Supabase query failed.*open_booking"):
+                fetch_table("https://example.supabase.co", "key", "open_booking")
 
 
 if __name__ == "__main__":
