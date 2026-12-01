@@ -211,3 +211,8 @@ The normal unittest suite runs fully offline with mocked Supabase and OpenRouter
 
 Verified locally: offline unit tests, Supabase-type parsing, pagination behavior in mocked HTTP tests, model fallback behavior, and rules validation.
 Not verified live: actual Supabase credentials/data, actual OpenRouter connectivity, and the selected model's live response format.
+
+
+### Build Promt
+
+Prompt in BUILD_PROMPT.md
