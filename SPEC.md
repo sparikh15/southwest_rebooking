@@ -1,6 +1,6 @@
-REBOOKING_SPEC.md
+SPEC.md
 
-> Scope note: This service implements only the rules in README.md. It does not implement the 18 to 23 Nov travel window, the Revenue Management hand-off, fare differences, waiver re-assessment, loyalty tiers, connections, documentation lines, notifications, or any booking or holding of seats. It also has no party-composition data, so it cannot check that a child is never alone; every split result carries a warning instead. Section 9 describes the wider agent-assist design; only the items covered by README.md apply to this service.
+> Scope note (what is implemented now): the Python service and the agent page in this repo implement the valid-flight filter (F2 to F4 plus complete data, at least one open seat and adjacent seats not greater than total), the 18 to 23 Nov window (F1) for waiver_eligible = true only, the single-flight and `(n-1) + 1` split rules (Section 6.1), effective seat availability (Supabase counts minus passengers already confirmed in `rebooking_confirmation`), the three suggestion statuses `ready_to_confirm`, `split_party_confirm` and `no_option_found`, the on-screen waiver and fare-class text (Yes: no fare difference, no change fee; No: original fare_class rules apply and a fare difference may be collected, with no amounts), and an explicit agent Confirm for every booking. Confirm records the agent's decision only; it never books, holds or documents a flight. Not implemented: fare-difference amounts, the documentation line, the split cross-reference note, Revenue Management hand-off beyond telling the agent to ask a lead or hand off when no option exists, post-23-Nov request checks, alternate airports, waiver re-assessment, loyalty tiers, connections and notifications. The service has no party-composition data, so it cannot check that a child is never alone; every split carries a warning for the agent instead.
 
 Denver storm rebooking: agent-assist specification
 
@@ -99,7 +99,7 @@ Flights must still meet filters F2, F3 and F4 (4.3). Requests outside those limi
 The documentation line in 4.4 is not recorded on non-covered bookings (4.4 of the bulletin).
 If the customer disputes the fare difference, the agent may ask a lead about an exception. The tool does not grant exceptions.
 
-Note: the bulletin does not say whether the 15 to 23 Nov travel window (F1) applies to non-covered bookings. It only requires 2.2 to 2.4. See Open Questions.
+Note: the bulletin does not say whether the 18 to 23 Nov travel window (F1) applies to non-covered bookings. It only requires 2.2 to 2.4. The implementation applies F1 only when waiver_eligible = true. See Open questions (Section 10).
 
 6. Split party
 
@@ -156,3 +156,8 @@ Manual notes	About 1.80 min average; typed by hand with no template (INT-ROSALIN
 [ ] A split is only booked after the customer agrees and the agent confirms.
 [ ] STORM WAIVER DEN NOV26 <original confirmation number> is recorded on every rebooked flight of an eligible booking, split or not.
 [ ] Every booking in every path requires an explicit agent confirmation.
+
+10. Open questions
+- Travel window for non-covered bookings. The bulletin (4.3) requires only F2 to F4 for waiver_eligible = false and is silent on the 18 to 23 Nov window. The implementation therefore applies the window only to waiver-eligible bookings; a non-covered booking can be offered a flight after 23 Nov. Revenue Management should confirm whether that is intended.
+- Seat counts after a confirmation. The implementation assumes Supabase open-seat counts are not updated when an agent confirms, and subtracts confirmed passengers itself (conservatively, from both the total and the largest block of adjacent seats). If another system starts updating the counts, the subtraction must be removed to avoid counting seats twice.
+- Time zones. Times are shown exactly as stored. The 18 to 23 Nov window is checked on the stored timestamp's UTC date; if the stored times are local airport times, the boundary days may need a different rule.

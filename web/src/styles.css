@@ -1,0 +1,284 @@
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1b1f24;
+  --muted: #5a6270;
+  --border: #d8dde4;
+  --accent: #1f4fbf;
+  --accent-text: #ffffff;
+  --ok-bg: #e3f4e8;
+  --ok-text: #14532d;
+  --warn-bg: #fff3d6;
+  --warn-text: #7a4b00;
+  --bad-bg: #fde4e4;
+  --bad-text: #8a1c1c;
+  --focus: #ff9f1c;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+}
+
+.app {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 12px 16px 32px;
+  overflow-x: hidden;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0 0 2px;
+}
+
+p {
+  margin: 4px 0;
+}
+
+.app-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: right;
+}
+
+.subtle,
+.count,
+.label {
+  color: var(--muted);
+}
+
+.confirm-note {
+  max-width: 340px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.strong {
+  font-weight: 600;
+}
+
+button {
+  font: inherit;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+button.link {
+  border: none;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  padding: 0;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.loading,
+.empty,
+.error,
+.notice {
+  margin: 16px 0;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.error {
+  border-color: var(--bad-text);
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+
+.error button {
+  margin-top: 6px;
+}
+
+.notice {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  border-color: var(--ok-text);
+}
+
+.booking-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.booking {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+
+.booking.open {
+  border-color: var(--accent);
+}
+
+.booking-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 6px 0;
+}
+
+.booking-summary {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 90px 130px 80px 95px 210px minmax(0, 1fr) 150px;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.booking-summary:hover {
+  background: var(--bg);
+}
+
+.cell {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cell.id {
+  font-weight: 600;
+}
+
+.cell.earliest .label {
+  display: block;
+  font-size: 12px;
+}
+
+.cell.suggestion .tag {
+  display: block;
+  font-size: 12px;
+  color: var(--warn-text);
+}
+
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.badge.ok {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.badge.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.badge.bad {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+
+.confirm {
+  flex: none;
+  min-width: 104px;
+}
+
+.row-message {
+  margin: 0 10px 8px;
+  color: var(--bad-text);
+}
+
+.panel {
+  border-top: 1px solid var(--border);
+  padding: 10px 14px 12px;
+}
+
+.split {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: var(--warn-bg);
+  border-radius: 6px;
+}
+
+.warning {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+
+.no-option {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: var(--bad-bg);
+  color: var(--bad-text);
+  border-radius: 6px;
+}
+
+.no-option ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+
+table.legs {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0;
+}
+
+table.legs th,
+table.legs td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+table.legs th {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 13px;
+}

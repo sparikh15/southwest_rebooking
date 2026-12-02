@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from openrouter_client import pick_with_openrouter, strip_code_fences  # noqa: E402
 from suggest_rebooking import (Booking, Flight, SPLIT_WARNING, main, suggest,  # noqa: E402
-                               suggest_with_model, valid_options)
+                               valid_options)
 
 UTC = timezone.utc
 
@@ -110,7 +110,7 @@ class RulesTests(unittest.TestCase):
 
 class ModelStepTests(unittest.TestCase):
     def test_valid_option_id_is_accepted(self):
-        result = suggest_with_model(booking(), HOU, FakeModel({"option_id": 2, "reason": "later but safer"}))
+        result = suggest(booking(), HOU, FakeModel({"option_id": 2, "reason": "later but safer"}))
         self.assertEqual(result["source"], "model")
         self.assertEqual(result["legs"], valid_options(booking(), HOU)[1]["legs"])
         self.assertEqual(result["warnings"], [SPLIT_WARNING])
@@ -120,19 +120,19 @@ class ModelStepTests(unittest.TestCase):
         for reply in ({"option_id": 999, "reason": "x"}, {"option_id": True, "reason": "x"},
                       {"option_id": 1.0, "reason": "x"}, {"reason": "no id"}, ["not", "a", "dict"],
                       ValueError("bad JSON"), TimeoutError("timeout"), RuntimeError("HTTP error")):
-            result = suggest_with_model(booking(), HOU, FakeModel(reply))
+            result = suggest(booking(), HOU, FakeModel(reply))
             self.assertEqual(result["source"], "rules_fallback", reply)
             self.assertEqual(result["legs"], options[0]["legs"])
             self.assertIn("fallback_note", result)
 
     def test_no_options_means_the_model_is_never_called(self):
         model = FakeModel({"option_id": 1, "reason": "x"})
-        result = suggest_with_model(booking(), [flight("CXL", status="cancelled")], model)
+        result = suggest(booking(), [flight("CXL", status="cancelled")], model)
         self.assertEqual(result["result"], "NO SUGGESTION")
         self.assertEqual(model.calls, 0)
 
     def test_unconfigured_model_uses_rules_and_says_so(self):
-        result = suggest_with_model(booking(), HOU, None)
+        result = suggest(booking(), HOU, None)
         self.assertEqual(result["source"], "rules_fallback")
         self.assertIn("not configured", result["fallback_note"])
 
@@ -168,6 +168,38 @@ class ClientTests(unittest.TestCase):
         with patch("openrouter_client.urlopen", return_value=FakeResponse("not json")):
             with self.assertRaises(RuntimeError):
                 pick_with_openrouter(booking(), [], "k", "m")
+
+    def test_payload_never_contains_the_passenger_name_or_new_fields(self):
+        captured = {}
+
+        def fake_urlopen(request, timeout):
+            captured["body"] = request.data.decode("utf-8")
+            return FakeResponse('{"option_id":1,"reason":"test"}')
+
+        named = Booking("BKG-10023", 4, "DEN", "HOU", datetime(2026, 11, 18, 10, 30, tzinfo=UTC),
+                        lead_passenger_name="Adaeze Nkemelu", cancellation_time=datetime(2026, 11, 17, tzinfo=UTC),
+                        waiver_eligible=True, fare_class="Wanna Get Away Plus")
+        with patch("openrouter_client.urlopen", side_effect=fake_urlopen):
+            pick_with_openrouter(named, valid_options(named, HOU), "test-key", "test-model")
+        self.assertNotIn("Nkemelu", captured["body"])
+        self.assertNotIn("Adaeze", captured["body"])
+        for field in ("lead_passenger_name", "cancellation_time", "waiver_eligible", "fare_class", "Wanna Get"):
+            self.assertNotIn(field, captured["body"])
+
+    def test_failure_reason_is_specific_and_has_no_key(self):
+        import io
+        from urllib.error import HTTPError
+
+        def unauthorized(request, timeout):
+            raise HTTPError(request.full_url, 401, "Unauthorized", {},
+                            io.BytesIO(b'{"error":{"message":"User not found.","code":401}}'))
+
+        with patch("openrouter_client.urlopen", side_effect=unauthorized):
+            result = suggest(booking(), HOU, lambda b, o: pick_with_openrouter(b, o, "secret-test-key", "m"))
+        self.assertEqual(result["source"], "rules_fallback")
+        self.assertIn("HTTP 401 User not found.", result["fallback_note"])
+        self.assertNotIn("secret-test-key", json.dumps(result))
+        self.assertNotIn("openrouter.ai", json.dumps(result))
 
     def test_strip_code_fences(self):
         self.assertEqual(strip_code_fences('```json\n{"a":1}\n```'), '{"a":1}')
