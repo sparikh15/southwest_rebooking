@@ -1,6 +1,6 @@
 REBOOKING_SPEC.md
 
-> Scope note: This service implements only the rules in README.md. It does not implement fare differences, waiver re-assessment, loyalty tiers, connections, or service booking/holding behavior.
+> Scope note: This service implements only the rules in README.md. It does not implement the 18 to 23 Nov travel window, the Revenue Management hand-off, fare differences, waiver re-assessment, loyalty tiers, connections, documentation lines, notifications, or any booking or holding of seats. It also has no party-composition data, so it cannot check that a child is never alone; every split result carries a warning instead. Section 9 describes the wider agent-assist design; only the items covered by README.md apply to this service.
 
 Denver storm rebooking: agent-assist specification
 
@@ -107,7 +107,7 @@ Members of one party may be rebooked on more than one flight when inventory does
 
 6.1 Split options (the rule chosen for this project)
 
-When no single suitable flight has enough seats together for the whole party, the service presents all `(n-1) + 1` split options where the first leg has at least `n-1` adjacent seats and the second leg is a different flight with at least 1 open seat. For a party of 4, that is 3 + 1, not 2 + 2 or a later 4-seat flight.
+When no single suitable flight has enough seats together for the whole party, the service presents all `(n-1) + 1` split options where the first leg has at least `n-1` adjacent seats and the second leg is a different flight with at least 1 open seat. For a party of 4, that is 3 + 1, not 2 + 2. A split is offered only when no valid flight has enough seats together for the whole party; a later flight that does is a single-flight option and is returned instead of a split.
 
 Each option is only a suggestion. The customer must agree, then the agent confirms.
 
@@ -120,7 +120,7 @@ Agent confirms each booking.
 The agent records the documentation line on each rebooked flight (4.4).
 Cross-reference: the tool pre-fills each booking's note with the party-split reason, who approved it, and the other booking's number, so whoever picks up at the gate can find the rest of the party (INT-ROSALIND-01 [00:14:34]). The agent reviews before saving.
 6.3 Split guardrails
-Never suggest a split that leaves a child on a flight without an adult.
+Never suggest a split that leaves a child on a flight without an adult. (The service has no party-composition data and cannot check this; every split result carries a warning for the agent.)
 The tool does not move other passengers' seats and does not hold seats on its own. Any request needing seat moves goes to a lead, as in current practice (INT-ROSALIND-01 [00:13:43]).
 Flights with delayed status are allowed by the bulletin (2.3) but the tool should flag them to the agent, since the agent may reject them for a family (INT-ROSALIND-01 [00:12:52]).
 Both bookings in a split are one party: if either is not confirmed, the agent is warned that the other is still outstanding.
