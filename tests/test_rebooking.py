@@ -90,6 +90,13 @@ class RulesTests(unittest.TestCase):
                    wrong_route, flight("ZERO", total=0, adjacent=0), flight("BAD", total=2, adjacent=5)]
         self.assertEqual(valid_options(booking(), flights), [])
 
+    def test_waiver_window_applies_only_to_waiver_eligible_bookings(self):
+        flights = [flight("LAST", "2026-11-23T23:30:00Z"), flight("AFTER", "2026-11-24T00:30:00Z")]
+        covered = Booking("W", 4, "DEN", "HOU", datetime(2026, 11, 18, 10, 30, tzinfo=UTC), waiver_eligible=True)
+        not_covered = Booking("N", 4, "DEN", "HOU", datetime(2026, 11, 18, 10, 30, tzinfo=UTC), waiver_eligible=False)
+        self.assertEqual([o["legs"][0]["flight_no"] for o in valid_options(covered, flights)], ["LAST"])
+        self.assertEqual([o["legs"][0]["flight_no"] for o in valid_options(not_covered, flights)], ["LAST", "AFTER"])
+
     def test_split_legs_are_different_flights(self):
         for option in valid_options(booking(), HOU):
             self.assertNotEqual(option["legs"][0]["flight_no"], option["legs"][1]["flight_no"])

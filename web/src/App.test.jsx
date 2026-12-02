@@ -34,6 +34,11 @@ const FAMILY = {
       leg('WN1046', '2026-11-19T07:20:00+00:00', 3, 3, 3),
       leg('WN1020', '2026-11-18T14:50:00+00:00', 1, 6, 2, { status: 'delayed', weather_risk_flag: true }),
     ],
+    documentation_line: 'STORM WAIVER DEN NOV26 BKG-10023',
+    notes: [
+      { flight_no: 'WN1046', text: 'PARTY SPLIT BKG-10023, party of 4. This flight WN1046: 3 passengers. Rest of party: 1 passenger on WN1020.' },
+      { flight_no: 'WN1020', text: 'PARTY SPLIT BKG-10023, party of 4. This flight WN1020: 1 passenger. Rest of party: 3 passengers on WN1046.' },
+    ],
   },
 }
 
@@ -55,6 +60,8 @@ const SOLO = {
     warnings: [],
     rejections: null,
     legs: [leg('WN2001', '2026-11-18T15:00:00+00:00', 1, 5, 2)],
+    documentation_line: null,
+    notes: [],
   },
 }
 
@@ -153,6 +160,10 @@ describe('agent rebooking page', () => {
     expect(rows[2].textContent).toContain('Weather risk')
     expect(p.getByText(/no fare difference, no change fee/)).toBeTruthy()
     expect(p.getByText(FAMILY.suggestion.reason, { exact: false })).toBeTruthy()
+    const recorded = within(p.getByLabelText('Recorded with Confirm'))
+    expect(recorded.getByText('STORM WAIVER DEN NOV26 BKG-10023')).toBeTruthy()
+    expect(recorded.getByText(FAMILY.suggestion.notes[0].text)).toBeTruthy()
+    expect(recorded.getByText(FAMILY.suggestion.notes[1].text)).toBeTruthy()
     await waitFor(() => expect(calledUrl('/api/bookings/BKG-10023')).toBe(true))
   })
 
@@ -172,6 +183,7 @@ describe('agent rebooking page', () => {
     fireEvent.click((await screen.findByText('BKG-20001')).closest('[role="button"]'))
     const panel = await screen.findByRole('region', { name: 'Details for BKG-20001' })
     expect(within(panel).getByText(/not covered by the storm waiver; original Anytime rules apply/)).toBeTruthy()
+    expect(within(panel).getByText(/No documentation line/)).toBeTruthy()
   })
 
   it('Confirm removes the row without reloading the list', async () => {

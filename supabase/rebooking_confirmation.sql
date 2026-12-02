@@ -11,6 +11,8 @@ create table if not exists rebooking_confirmation (
     suggestion_status text not null check (suggestion_status in ('ready_to_confirm', 'split_party_confirm')),
     source            text not null,             -- 'model' or 'rules_fallback'
     legs              jsonb not null,            -- [{"flight_no", "departure", "passengers"}, ...]
+    documentation_line text,                     -- STORM WAIVER DEN NOV26 <confirmation>; null if not covered
+    notes             jsonb not null default '[]'::jsonb,  -- split cross-references [{"flight_no", "text"}]
     opened_at         timestamptz,               -- first time the agent opened the booking (null if never opened)
     confirmed_at      timestamptz not null,
     elapsed_seconds   integer                    -- confirmed_at - opened_at
@@ -20,3 +22,8 @@ create table if not exists rebooking_confirmation (
 -- alter table rebooking_confirmation enable row level security;
 -- create policy "server reads"   on rebooking_confirmation for select using (true);
 -- create policy "server inserts" on rebooking_confirmation for insert with check (true);
+
+-- Migration for a table created before documentation_line and notes existed (safe to run again):
+alter table rebooking_confirmation add column if not exists documentation_line text;
+alter table rebooking_confirmation add column if not exists notes jsonb not null default '[]'::jsonb;
+notify pgrst, 'reload schema';

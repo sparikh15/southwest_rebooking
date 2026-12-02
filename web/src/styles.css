@@ -282,3 +282,16 @@ table.legs th {
   color: var(--muted);
   font-size: 13px;
 }
+
+.recorded {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+}
+
+.recorded code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

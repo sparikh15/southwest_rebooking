@@ -41,10 +41,11 @@ def format_report(rows: Iterable[Mapping[str, Any]]) -> str:
 
 
 def main() -> int:
+    from config import load_settings
     from supabase_loader import SupabaseSource
     try:
-        rows = SupabaseSource.from_env().load_confirmations()
-    except Exception as exc:  # messages never contain keys or URLs
+        rows = SupabaseSource.from_settings(load_settings()).load_confirmations()
+    except Exception as exc:  # config and loader messages never contain keys or URLs
         print(f"Unable to read confirmations: {exc}")
         return 1
     print(format_report(rows))

@@ -1,13 +1,16 @@
+import io
 import json
 import sys
 import unittest
 from datetime import timezone
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from supabase_loader import fetch_table, parse_booking, parse_flight  # noqa: E402
+from supabase_loader import (DuplicateRow, SupabaseSource, fetch_table, insert_row,  # noqa: E402
+                             parse_booking, parse_flight)
 
 UTC = timezone.utc
 
@@ -63,6 +66,72 @@ class LoaderTests(unittest.TestCase):
         with patch("supabase_loader.urlopen", side_effect=fake_urlopen):
             with self.assertRaisesRegex(RuntimeError, "Supabase query failed.*open_booking"):
                 fetch_table("https://example.supabase.co", "key", "open_booking")
+
+
+class LoaderAdditionsTests(unittest.TestCase):
+    BASE = {"booking_id": "B", "party_size": 2, "origin_airport": "DEN", "destination_airport": "HOU",
+            "earliest_acceptable_departure": "2026-11-18T10:30:00+00:00",
+            "cancellation_time": "2026-11-16T08:00:00+00:00", "waiver_eligible": "true",
+            "lead_passenger_name": " A. Nkemelu ", "fare_class": "Anytime", "cancelled_flight_no": "WN0999"}
+
+    def test_new_fields_are_read_and_times_keep_their_stored_text(self):
+        b = parse_booking(self.BASE)
+        self.assertEqual((b.lead_passenger_name, b.waiver_eligible, b.fare_class), ("A. Nkemelu", True, "Anytime"))
+        self.assertEqual(b.earliest_text, "2026-11-18T10:30:00+00:00")
+        self.assertEqual(b.cancelled_flight_no, "WN0999")
+
+    def test_rows_missing_waiver_or_cancellation_time_are_skipped(self):
+        for field in ("waiver_eligible", "cancellation_time"):
+            self.assertIsNone(parse_booking({**self.BASE, field: None}))
+        self.assertIsNotNone(parse_booking({**self.BASE, "lead_passenger_name": None, "fare_class": None}))
+
+    def test_errors_give_the_reason_but_never_the_url_or_key(self):
+        url = "https://secretproject.supabase.co"
+
+        def fail(request, timeout):
+            raise HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b'{"message":"Invalid API key"}'))
+
+        with patch("supabase_loader.urlopen", side_effect=fail):
+            with self.assertRaises(RuntimeError) as raised:
+                fetch_table(url, "the-key", "open_booking")
+        message = str(raised.exception)
+        self.assertIn("HTTP 401", message)
+        self.assertIn("Invalid API key", message)
+        self.assertNotIn("secretproject", message)
+        self.assertNotIn("the-key", message)
+        self.assertIsNone(raised.exception.__cause__)
+
+    def test_missing_confirmations_table_says_how_to_fix_it(self):
+        def missing(request, timeout):
+            raise HTTPError(request.full_url, 404, "Not Found", {},
+                            io.BytesIO(b'{"message":"Could not find the table in the schema cache"}'))
+
+        source = SupabaseSource("https://secretproject.supabase.co", "the-key", "b", "f", "rebooking_confirmation")
+        with patch("supabase_loader.urlopen", side_effect=missing):
+            with self.assertRaises(RuntimeError) as raised:
+                source.load_confirmations()
+        self.assertIn("rebooking_confirmation.sql", str(raised.exception))
+        self.assertNotIn("secretproject", str(raised.exception))
+
+    def test_missing_confirmation_columns_say_how_to_fix_it(self):
+        def missing_column(request, timeout):
+            raise HTTPError(request.full_url, 400, "Bad Request", {}, io.BytesIO(
+                b'{"message":"Could not find the \'notes\' column of \'rebooking_confirmation\' in the schema cache"}'))
+
+        source = SupabaseSource("https://secretproject.supabase.co", "the-key", "b", "f", "rebooking_confirmation")
+        with patch("supabase_loader.urlopen", side_effect=missing_column):
+            with self.assertRaises(RuntimeError) as raised:
+                source.insert_confirmation({"booking_id": "B"})
+        self.assertIn("migration", str(raised.exception))
+        self.assertNotIn("secretproject", str(raised.exception))
+
+    def test_insert_conflict_raises_duplicate_row(self):
+        def conflict(request, timeout):
+            raise HTTPError(request.full_url, 409, "Conflict", {}, io.BytesIO(b"{}"))
+
+        with patch("supabase_loader.urlopen", side_effect=conflict):
+            with self.assertRaises(DuplicateRow):
+                insert_row("https://x.supabase.co", "k", "rebooking_confirmation", {"booking_id": "B"})
 
 
 if __name__ == "__main__":

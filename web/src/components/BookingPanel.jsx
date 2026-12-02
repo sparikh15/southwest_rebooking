@@ -52,6 +52,28 @@ function Waiver({ booking }) {
   )
 }
 
+// What Confirm stores with the decision. The server builds this text and stores exactly what is shown.
+function RecordedText({ suggestion }) {
+  const { documentation_line: line, notes = [] } = suggestion
+  return (
+    <div className="recorded" aria-label="Recorded with Confirm">
+      <p className="label">Review before Confirm. This is recorded with your decision:</p>
+      {line ? (
+        <p>
+          Documentation line: <code>{line}</code>
+        </p>
+      ) : (
+        <p>No documentation line: the booking is not covered by the storm waiver.</p>
+      )}
+      {notes.map((note) => (
+        <p key={note.flight_no}>
+          Note on {note.flight_no}: <code>{note.text}</code>
+        </p>
+      ))}
+    </div>
+  )
+}
+
 function LegBadges({ leg }) {
   return (
     <>
@@ -123,6 +145,7 @@ export default function BookingPanel({ id, booking, loading }) {
               <span className="subtle"> ({s.fallback_note || 'Model unavailable, rules suggestion'})</span>
             )}
           </p>
+          <RecordedText suggestion={s} />
         </>
       )}
       <Waiver booking={booking} />

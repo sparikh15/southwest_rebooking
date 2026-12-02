@@ -12,15 +12,18 @@ import sys
 import time
 from pathlib import Path
 
+from config import load_settings
+
 ROOT = Path(__file__).resolve().parent
 WEB = ROOT / "web"
 WINDOWS = os.name == "nt"
 
 
-def start(cmd: list[str], cwd: Path) -> subprocess.Popen:
+def start(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.Popen:
+    """Each child gets its own process group so stop() can end it together with its children."""
     if WINDOWS:
-        return subprocess.Popen(cmd, cwd=cwd, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-    return subprocess.Popen(cmd, cwd=cwd, start_new_session=True)
+        return subprocess.Popen(cmd, cwd=cwd, env=env, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    return subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True)
 
 
 def stop(proc: subprocess.Popen) -> None:
@@ -56,9 +59,12 @@ def main() -> int:
     if not (WEB / "node_modules").is_dir():
         print("web/node_modules is missing. Run `npm install` in web/ first.")
         return 1
-    procs = [start([sys.executable, str(ROOT / "server.py")], ROOT),
-             start([npm, "run", "dev"], WEB)]
-    print("API on http://localhost:8000, page on http://localhost:5173. Ctrl+C stops both.")
+    # PORT may be set only in .env; pass it on so the API and the Vite /api proxy agree.
+    port = load_settings().port
+    env = {**os.environ, "PORT": str(port)}
+    procs = [start([sys.executable, str(ROOT / "server.py")], ROOT, env),
+             start([npm, "run", "dev"], WEB, env)]
+    print(f"API on http://localhost:{port}, page on http://localhost:5173. Ctrl+C stops both.")
     try:
         while all(p.poll() is None for p in procs):
             time.sleep(0.5)
